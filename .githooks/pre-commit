@@ -1,0 +1,18 @@
+#!/bin/sh
+# Pre-commit checks for Soundwave.
+# Make sure cargo is on PATH (rustup default location).
+if [ -d "$HOME/.cargo/bin" ]; then
+    PATH="$HOME/.cargo/bin:$PATH"
+fi
+set -e
+
+echo "Running cargo fmt --check..."
+cargo fmt --all --check
+
+echo "Running cargo test..."
+cargo test --quiet
+
+echo "Running cargo clippy..."
+cargo clippy --all-targets -- -D warnings
+
+echo "All checks passed."
