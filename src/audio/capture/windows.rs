@@ -1,9 +1,11 @@
 //! WASAPI loopback capture of the default output device.
 //!
 //! `cpal` opens WASAPI loopback when an input stream is built on an output
-//! device. The data callback mixes to mono, resamples to 48 kHz and pushes the
-//! samples into a lock-free ring buffer. The reader side pops 512-sample
-//! blocks. Nothing in the callback allocates, locks or logs.
+//! device. The stream uses the mix format of the device, so every sample format
+//! that Windows can list (8, 16, 24 and 32 bit PCM, 64 bit PCM, f32, f64) is
+//! converted to f32. The data callback mixes to mono, resamples to 48 kHz and
+//! pushes the samples into a lock-free ring buffer. The reader side pops
+//! 512-sample blocks. Nothing in the callback allocates, locks or logs.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -13,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, Sample, SampleFormat, SizedSample, StreamConfig};
+use cpal::{ErrorKind, FromSample, I24, Sample, SampleFormat, SizedSample, StreamConfig};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 
@@ -138,19 +140,17 @@ fn capture_thread(
             Ok((stream, failed)) => {
                 if let Some(tx) = ready.take() {
                     let _ = tx.send(Ok(()));
+                } else {
+                    restarts.fetch_add(1, Ordering::Relaxed);
                 }
                 while !stop.load(Ordering::Relaxed) && !failed.load(Ordering::Relaxed) {
                     thread::sleep(POLL);
                 }
-                let was_error = failed.load(Ordering::Relaxed);
                 drop(stream);
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
-                if was_error {
-                    restarts.fetch_add(1, Ordering::Relaxed);
-                    log::warn!("loopback stream stopped; reopening the default output device");
-                }
+                log::warn!("loopback stream stopped; reopening the default output device");
             }
             Err(err) => {
                 if let Some(tx) = ready.take() {
@@ -192,17 +192,36 @@ fn open_stream(
     let failed = Arc::new(AtomicBool::new(false));
     let error_flag = Arc::clone(&failed);
     // The error callback only raises a flag; the capture thread logs and reopens.
-    let on_error = move |_err: cpal::Error| error_flag.store(true, Ordering::Relaxed);
+    // An Xrun is one glitchy buffer and a rerouted stream keeps running, so neither
+    // needs a reopen.
+    let on_error = move |err: cpal::Error| {
+        if !matches!(err.kind(), ErrorKind::Xrun | ErrorKind::DeviceChanged) {
+            error_flag.store(true, Ordering::Relaxed);
+        }
+    };
 
+    // The mix format of a Windows output device is one of these formats.
     let stream = match sample_format {
-        SampleFormat::F32 => {
-            spawn_stream::<f32>(&device, config, producer, Arc::clone(packets), on_error)?
+        SampleFormat::U8 => {
+            spawn_stream::<u8>(&device, config, producer, Arc::clone(packets), on_error)?
         }
         SampleFormat::I16 => {
             spawn_stream::<i16>(&device, config, producer, Arc::clone(packets), on_error)?
         }
-        SampleFormat::U16 => {
-            spawn_stream::<u16>(&device, config, producer, Arc::clone(packets), on_error)?
+        SampleFormat::I24 => {
+            spawn_stream::<I24>(&device, config, producer, Arc::clone(packets), on_error)?
+        }
+        SampleFormat::I32 => {
+            spawn_stream::<i32>(&device, config, producer, Arc::clone(packets), on_error)?
+        }
+        SampleFormat::I64 => {
+            spawn_stream::<i64>(&device, config, producer, Arc::clone(packets), on_error)?
+        }
+        SampleFormat::F32 => {
+            spawn_stream::<f32>(&device, config, producer, Arc::clone(packets), on_error)?
+        }
+        SampleFormat::F64 => {
+            spawn_stream::<f64>(&device, config, producer, Arc::clone(packets), on_error)?
         }
         other => bail!("unsupported loopback sample format: {other:?}"),
     };
@@ -222,6 +241,7 @@ where
     f32: FromSample<T>,
 {
     let channels = usize::from(config.channels).max(1);
+    let gain = 1.0 / channels as f32;
     let mut resampler = Resampler::new(config.sample_rate);
     let mut out = [0.0f32; FLUSH];
 
@@ -236,7 +256,7 @@ where
                     for sample in frame {
                         sum += f32::from_sample(*sample);
                     }
-                    let mono = sum / channels as f32;
+                    let mono = sum * gain;
                     resampler.process(mono, |value| {
                         out[filled] = value;
                         filled += 1;

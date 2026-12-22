@@ -17,7 +17,7 @@ pub const BANDS: usize = 32;
 pub const BLOCK: usize = 512;
 /// Sample rate of the blocks that enter the analyzer.
 pub const SAMPLE_RATE: u32 = 48_000;
-/// FFT window length in samples. Must be a multiple of [`BLOCK`].
+/// FFT window length in samples. Must be a power of two and a multiple of [`BLOCK`].
 pub const FFT_SIZE: usize = 2048;
 /// Lowest band edge in Hz.
 pub const MIN_HZ: f32 = 30.0;
