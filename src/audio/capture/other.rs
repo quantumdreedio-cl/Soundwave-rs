@@ -11,7 +11,7 @@ pub struct Capture {
 
 impl Capture {
     /// Always fails with a clear message.
-    pub fn start() -> Result<Self> {
+    pub fn start(_wake: impl Fn() + Send + 'static) -> Result<Self> {
         bail!("soundwave captures system audio on Windows only (WASAPI loopback)")
     }
 

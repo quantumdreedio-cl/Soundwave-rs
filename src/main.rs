@@ -4,15 +4,14 @@
 //! Run `soundwave --meter` to print the 32 band values and the loudness in the
 //! terminal.
 
-#[cfg(windows)]
+mod analyze;
 mod app;
+mod audio;
+
 #[cfg(windows)]
 mod render;
 #[cfg(windows)]
 mod win;
-
-mod analyze;
-mod audio;
 
 use std::io::{self, Write};
 use std::thread;
@@ -37,7 +36,6 @@ fn main() -> anyhow::Result<()> {
 /// Show the transparent ring window and follow the system audio.
 #[cfg(windows)]
 fn run_widget() -> anyhow::Result<()> {
-    println!("Soundwave ring: click-through and always on top. Ctrl+C stops it.");
     app::run()
 }
 
@@ -53,7 +51,7 @@ fn meter() -> anyhow::Result<()> {
         "Soundwave metering: play system audio. Prints {BANDS} bands in dB and the loudness. Ctrl+C stops it."
     );
 
-    let mut capture = Capture::start()?;
+    let mut capture = Capture::start(|| {})?;
     let mut analyzer = Analyzer::new();
     let mut watch = SilenceWatch::new(IDLE_AFTER);
     let mut blocks = [[0.0f32; BLOCK]; MAX_BLOCKS];

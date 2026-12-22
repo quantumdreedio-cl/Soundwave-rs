@@ -1,5 +1,5 @@
 //! wgpu setup for the ring: DX12 backend, transparent swap chain, one uniform
-//! buffer with the 32 band levels and one shader.
+//! buffer with the 32 band levels and the settings, and one shader.
 
 use std::sync::Arc;
 
@@ -8,8 +8,12 @@ use winit::window::Window;
 
 use crate::analyze::BANDS;
 
-/// Bytes of the level buffer: 32 floats.
-const LEVELS_SIZE: u64 = (BANDS * size_of::<f32>()) as u64;
+/// Bytes of the band levels: 32 floats, rewritten each frame.
+const LEVELS_BYTES: u64 = (BANDS * size_of::<f32>()) as u64;
+/// Bytes of the settings after the levels: bar count, opacity, colour (two vec4s).
+const SETTINGS_BYTES: u64 = 32;
+/// Bytes of the uniform buffer.
+const LEVELS_SIZE: u64 = LEVELS_BYTES + SETTINGS_BYTES;
 
 /// Everything the render path needs. `render` does not allocate.
 pub struct Gpu {
@@ -24,7 +28,10 @@ pub struct Gpu {
 
 impl Gpu {
     /// Create the surface on DX12 and build the ring pipeline for `window`.
-    pub fn new(window: Arc<Window>) -> Result<Self> {
+    ///
+    /// `bars`, `opacity` and `colour` (linear RGB) are written to the uniform
+    /// buffer once; the render path only uploads the band levels.
+    pub fn new(window: Arc<Window>, bars: u32, opacity: f32, colour: [f32; 3]) -> Result<Self> {
         let size = window.inner_size();
 
         // `DxgiFromVisual` presents through a DirectComposition visual, which
@@ -138,6 +145,13 @@ impl Gpu {
                 resource: levels.as_entire_binding(),
             }],
         });
+
+        // Settings for the shader: params (bars, opacity, 0, 0) and colour (r, g, b, 0).
+        let mut settings = [0.0f32; 8];
+        settings[0] = bars as f32;
+        settings[1] = opacity;
+        settings[4..7].copy_from_slice(&colour);
+        queue.write_buffer(&levels, LEVELS_BYTES, bytemuck::cast_slice(&settings));
 
         // The shader writes premultiplied colour, so no blend state is needed.
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

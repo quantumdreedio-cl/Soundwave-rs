@@ -1,6 +1,7 @@
-// The ring: 32 bars around a circle on a transparent background.
-// The CPU sends the 32 smoothed band levels as 128 bytes in one uniform buffer.
-// Output colour is premultiplied by alpha, as the transparent surface expects.
+// The ring: up to 32 bars around a circle on a transparent background.
+// The CPU sends a 160-byte uniform: 128 bytes of smoothed band levels, then
+// 32 bytes of settings (bar count, opacity, colour). Output colour is
+// premultiplied by alpha, as the transparent surface expects.
 
 const BANDS: u32 = 32u;
 const TAU: f32 = 6.2831853;
@@ -16,6 +17,10 @@ const BAR_HALF_WIDTH: f32 = 0.30;
 // The bytes are the same as a plain [f32; 32]: band n is component n % 4 of vec4 n / 4.
 struct Levels {
     bands: array<vec4<f32>, 8>,
+    // x: number of bars to draw, y: opacity. z and w are unused.
+    params: vec4<f32>,
+    // Linear RGB base colour of the bars. w is unused.
+    colour: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> levels: Levels;
@@ -52,11 +57,15 @@ fn mean_level() -> f32 {
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+    let bars = clamp(u32(levels.params.x), 1u, BANDS);
     let radius = length(in.at);
     // Turns around the circle: 0 at the left, 0.5 at the right.
     let turns = atan2(in.at.y, in.at.x) / TAU + 0.5;
-    let sector = turns * f32(BANDS);
-    let index = u32(floor(sector)) % BANDS;
+    let sector = turns * f32(bars);
+    let bar = u32(floor(sector)) % bars;
+    // Each display bar takes the analyzer band at its centre, so fewer bars
+    // sample the spectrum at even places.
+    let index = min(BANDS - 1u, u32((f32(bar) + 0.5) * f32(BANDS) / f32(bars)));
     // 0 at the centre of a bar, 0.5 at the border between two bars.
     let edge = abs(fract(sector) - 0.5);
 
@@ -72,8 +81,11 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let soft_a = max(fwidth(edge), 0.001);
     let inside_a = 1.0 - smoothstep(BAR_HALF_WIDTH - soft_a, BAR_HALF_WIDTH + soft_a, edge);
 
-    let alpha = inside_r * inside_a;
+    let alpha = inside_r * inside_a * levels.params.y;
     let t = clamp((radius - inner) / MAX_BAR_LENGTH, 0.0, 1.0);
-    let colour = mix(vec3<f32>(0.20, 0.85, 0.95), vec3<f32>(0.70, 0.40, 1.0), t);
+    // From the configured colour at the centre to a lighter tip.
+    let base = levels.colour.rgb;
+    let tip = mix(base, vec3<f32>(1.0, 1.0, 1.0), 0.35);
+    let colour = mix(base, tip, t);
     return vec4<f32>(colour * alpha, alpha);
 }

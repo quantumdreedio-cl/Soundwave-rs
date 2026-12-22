@@ -19,7 +19,7 @@ use cpal::{ErrorKind, FromSample, I24, Sample, SampleFormat, SizedSample, Stream
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 
-use super::super::{BLOCK, Resampler};
+use super::super::{BLOCK, IDLE_AFTER, Resampler};
 
 /// Ring buffer capacity in mono samples: 64 blocks, about 0.68 s at 48 kHz.
 const RING_SAMPLES: usize = BLOCK * 64;
@@ -46,7 +46,10 @@ impl Capture {
     /// Returns an error when no output device can be opened, so the caller can
     /// show it. After a later device change or stream error the capture thread
     /// reopens the new default output device by itself.
-    pub fn start() -> Result<Self> {
+    ///
+    /// `wake` is called once when packets arrive again after [`IDLE_AFTER`]
+    /// without packets, so the event loop can leave its block and draw.
+    pub fn start(wake: impl Fn() + Send + 'static) -> Result<Self> {
         let (consumer_tx, consumer_rx) = mpsc::channel();
         let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(0);
         let packets = Arc::new(AtomicU64::new(0));
@@ -59,7 +62,7 @@ impl Capture {
             let stop = Arc::clone(&stop);
             thread::Builder::new()
                 .name("soundwave-capture".into())
-                .spawn(move || capture_thread(consumer_tx, packets, restarts, stop, ready_tx))
+                .spawn(move || capture_thread(consumer_tx, packets, restarts, stop, ready_tx, wake))
                 .context("failed to start the capture thread")?
         };
 
@@ -133,8 +136,13 @@ fn capture_thread(
     restarts: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     ready: SyncSender<Result<(), String>>,
+    wake: impl Fn(),
 ) {
     let mut ready = Some(ready);
+    // Used to call `wake` once when audio starts again after silence.
+    let mut seen = 0u64;
+    let mut last_packet = Instant::now();
+    let mut quiet = false;
     while !stop.load(Ordering::Relaxed) {
         match open_stream(&consumers, &packets) {
             Ok((stream, failed)) => {
@@ -145,6 +153,18 @@ fn capture_thread(
                 }
                 while !stop.load(Ordering::Relaxed) && !failed.load(Ordering::Relaxed) {
                     thread::sleep(POLL);
+                    let count = packets.load(Ordering::Relaxed);
+                    let now = Instant::now();
+                    if count != seen {
+                        seen = count;
+                        last_packet = now;
+                        if quiet {
+                            quiet = false;
+                            wake();
+                        }
+                    } else if !quiet && now.saturating_duration_since(last_packet) >= IDLE_AFTER {
+                        quiet = true;
+                    }
                 }
                 drop(stream);
                 if stop.load(Ordering::Relaxed) {
