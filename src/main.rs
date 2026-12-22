@@ -1,7 +1,13 @@
-//! Soundwave, step 1: print 32 band values and the loudness of the system audio.
+//! Soundwave: a circular soundwave widget for Windows.
 //!
-//! Play music in any player, then run this. The meter moves while sound plays
-//! and prints an idle line when no audio packets arrive for 300 ms.
+//! Run `soundwave` to show the ring window (step 2: a flat ring). Run
+//! `soundwave --meter` to print the 32 band values and the loudness of the
+//! system audio in the terminal (step 1).
+
+#[cfg(windows)]
+mod render;
+#[cfg(windows)]
+mod win;
 
 mod analyze;
 mod audio;
@@ -20,6 +26,27 @@ const MAX_BLOCKS: usize = 64;
 
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    if std::env::args().skip(1).any(|arg| arg == "--meter") {
+        return meter();
+    }
+    run_widget()
+}
+
+/// Show the transparent ring window.
+#[cfg(windows)]
+fn run_widget() -> anyhow::Result<()> {
+    println!("Soundwave ring: click-through and always on top. Ctrl+C stops it.");
+    render::run()
+}
+
+/// There is no ring window on other systems.
+#[cfg(not(windows))]
+fn run_widget() -> anyhow::Result<()> {
+    anyhow::bail!("soundwave shows its ring on Windows only")
+}
+
+/// Print 32 band values in dB and the loudness of the system audio.
+fn meter() -> anyhow::Result<()> {
     println!(
         "Soundwave metering: play system audio. Prints {BANDS} bands in dB and the loudness. Ctrl+C stops it."
     );

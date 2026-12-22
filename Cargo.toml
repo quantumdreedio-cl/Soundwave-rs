@@ -2,7 +2,7 @@
 name = "soundwave"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.87"
 description = "Circular soundwave desktop widget for Windows. Listens to system audio through WASAPI loopback."
 license = "MIT"
 repository = "https://github.com/quantumdreedio-cl/Soundwave-rs"
@@ -15,8 +15,18 @@ log = "=0.4.35"
 rustfft = "=6.4.1"
 
 [target.'cfg(windows)'.dependencies]
+bytemuck = "=1.25.2"
 cpal = "=0.18.2"
+pollster = "=1.0.3"
 ringbuf = "=0.6.0"
+wgpu = { version = "=31.0.1", default-features = false, features = ["std", "dx12", "wgsl"] }
+windows = { version = "=0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
 
 [profile.release]
 opt-level = 3
