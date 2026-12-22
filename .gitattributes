@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.rs text eol=lf
+*.toml text eol=lf
+Cargo.lock text eol=lf
+*.png binary
+*.gif binary
+*.ico binary
