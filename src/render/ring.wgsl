@@ -1,11 +1,13 @@
-// Flat ring: 32 bars around a circle on a transparent background.
-// The CPU sends the 32 band levels as 128 bytes in one uniform buffer.
+// The ring: 32 bars around a circle on a transparent background.
+// The CPU sends the 32 smoothed band levels as 128 bytes in one uniform buffer.
 // Output colour is premultiplied by alpha, as the transparent surface expects.
 
 const BANDS: u32 = 32u;
 const TAU: f32 = 6.2831853;
 // Radii are in clip-space units: 1.0 is the edge of the square window.
-const INNER_RADIUS: f32 = 0.42;
+const INNER_RADIUS: f32 = 0.36;
+// How far the circle grows with the mean level.
+const BREATH: f32 = 0.08;
 const MAX_BAR_LENGTH: f32 = 0.46;
 // Half width of a bar as a fraction of its sector: 0.5 touches the neighbours.
 const BAR_HALF_WIDTH: f32 = 0.30;
@@ -38,6 +40,16 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOut {
     return out;
 }
 
+// Mean of the 32 band levels: the circle grows and shrinks with the overall level.
+fn mean_level() -> f32 {
+    var sum = 0.0;
+    for (var i = 0u; i < 8u; i += 1u) {
+        let v = levels.bands[i];
+        sum += v.x + v.y + v.z + v.w;
+    }
+    return clamp(sum / f32(BANDS), 0.0, 1.0);
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let radius = length(in.at);
@@ -50,7 +62,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
     let band = levels.bands[index / 4u][index % 4u];
     let level = clamp(band, 0.0, 1.0);
-    let inner = INNER_RADIUS;
+    let inner = INNER_RADIUS + mean_level() * BREATH;
     let outer = inner + level * MAX_BAR_LENGTH;
 
     // Soft edges one pixel wide, so the bars are smooth at any DPI.

@@ -1,9 +1,11 @@
 //! Soundwave: a circular soundwave widget for Windows.
 //!
-//! Run `soundwave` to show the ring window (step 2: a flat ring). Run
-//! `soundwave --meter` to print the 32 band values and the loudness of the
-//! system audio in the terminal (step 1).
+//! Run `soundwave` to show the ring window, which reacts to the system audio.
+//! Run `soundwave --meter` to print the 32 band values and the loudness in the
+//! terminal.
 
+#[cfg(windows)]
+mod app;
 #[cfg(windows)]
 mod render;
 #[cfg(windows)]
@@ -32,11 +34,11 @@ fn main() -> anyhow::Result<()> {
     run_widget()
 }
 
-/// Show the transparent ring window.
+/// Show the transparent ring window and follow the system audio.
 #[cfg(windows)]
 fn run_widget() -> anyhow::Result<()> {
     println!("Soundwave ring: click-through and always on top. Ctrl+C stops it.");
-    render::run()
+    app::run()
 }
 
 /// There is no ring window on other systems.

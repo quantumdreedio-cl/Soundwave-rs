@@ -27,9 +27,11 @@ pub const MAX_HZ: f32 = 16_000.0;
 pub const FLOOR_DB: f32 = -80.0;
 /// Raw RMS below this value counts as silence.
 pub const SILENCE_RMS: f32 = 1e-4;
-/// Smoothing factor per block when a band rises (fast attack).
+/// Smoothing factor per block when a band rises (fast attack). A block is
+/// about 10.7 ms, so a jump reaches 90% in 3 blocks (32 ms).
 pub const ATTACK: f32 = 0.55;
-/// Smoothing factor per block when a band falls (slow release).
+/// Smoothing factor per block when a band falls (slow release). A full bar
+/// falls to 10% in 19 blocks (about 0.2 s) and to 1% in 36 blocks (0.38 s).
 pub const RELEASE: f32 = 0.12;
 
 /// Constant smoothing factor in both directions.
